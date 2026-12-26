@@ -17,8 +17,9 @@ button,input,select,textarea{font:inherit;color:inherit}
 input,select,textarea{width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
 button,.btn{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:7px 12px;cursor:pointer}
 button.primary{background:var(--accent);border-color:var(--accent);color:var(--on)}
-nav{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:2}
-nav button{padding:8px 2px;font-size:.9rem}
+nav{display:grid;grid-template-columns:repeat(5,1fr);gap:4px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:2}
+nav button{padding:6px 0;font-size:.82rem;white-space:nowrap}
+nav small{display:block;min-height:1.2em}
 nav button[aria-selected=true]{background:var(--accent);border-color:var(--accent);color:var(--on)}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
 .book{display:flex;gap:12px}
@@ -73,6 +74,7 @@ label{display:block;font-size:.82rem;color:var(--sub);margin-top:10px}
     <label for="f-tags">タグ（任意・カンマ区切り）</label><input id="f-tags">
     <label for="f-cover">表紙画像のURL（任意）</label><input id="f-cover" type="url">
     <div class="row">
+      <div id="w-stacked"><label for="f-stacked">積読にした日</label><input id="f-stacked" type="date"></div>
       <div id="w-started"><label for="f-started">読み始めた日</label><input id="f-started" type="date"></div>
       <div id="w-finished"><label for="f-finished">読み終わった日</label><input id="f-finished" type="date"></div>
     </div>
@@ -97,7 +99,7 @@ label{display:block;font-size:.82rem;color:var(--sub);margin-top:10px}
 
 <script>
 'use strict';
-const STATUS = {want:'読みたい', reading:'読書中', done:'読んだ'};
+const STATUS = {want:'読みたい', stacked:'積読中', reading:'読書中', done:'読んだ'};
 const FORMATS = ['文庫','単行本','新書','電子'];
 const KEY = 'bookNote.books';
 const $ = id => document.getElementById(id);
@@ -124,7 +126,7 @@ function clean(b){
     status: Object.hasOwn(STATUS, b.status) ? b.status : 'want',
     tags: Array.isArray(b.tags) ? b.tags.filter(t => typeof t === 'string' && t) : [],
     cover: httpsUrl(str(b.cover)), addedAt: date(b.addedAt) || today(),
-    startedAt: date(b.startedAt), finishedAt: date(b.finishedAt),
+    stackedAt: date(b.stackedAt), startedAt: date(b.startedAt), finishedAt: date(b.finishedAt),
     rating: Math.min(5, Math.max(0, parseInt(b.rating,10) || 0)), memo: str(b.memo), best: !!b.best
   };
 }
@@ -142,6 +144,7 @@ const stars = n => n ? `<span class="stars">${'★'.repeat(n)}${'☆'.repeat(5-n
 function cardHtml(b){
   const dates = [
     b.status === 'want' ? `登録 ${b.addedAt}` : '',
+    b.status !== 'want' && b.stackedAt ? `積読 ${b.stackedAt}` : '',
     b.status !== 'want' && b.startedAt ? `開始 ${b.startedAt}` : '',
     b.status === 'done' && b.finishedAt ? `読了 ${b.finishedAt}` : ''
   ].filter(Boolean).join('　');
@@ -152,7 +155,9 @@ function cardHtml(b){
     <div>${stars(b.rating)} ${b.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
     ${b.memo ? `<div class="sub">📝 ${esc(b.memo)}</div>` : ''}
     <div class="actions">
-      ${b.status === 'want' ? '<button class="primary" data-act="start">読み始める</button>' : ''}
+      ${b.status === 'want' ? '<button class="primary" data-act="stack">積読にする</button>' : ''}
+      ${b.status === 'want' ? '<button data-act="start">読み始める</button>' : ''}
+      ${b.status === 'stacked' ? '<button class="primary" data-act="start">読み始める</button>' : ''}
       ${b.status === 'reading' ? '<button class="primary" data-act="finish">読み終わった</button>' : ''}
       <button data-act="edit">編集</button><button data-act="delete">削除</button>
     </div></div></article>`;
@@ -160,7 +165,7 @@ function cardHtml(b){
 
 function renderList(){
   const q = query.toLowerCase();
-  const order = {want:'addedAt', reading:'startedAt', done:'finishedAt'}[tab];
+  const order = {want:'addedAt', stacked:'stackedAt', reading:'startedAt', done:'finishedAt'}[tab];
   const list = books.filter(b => b.status === tab)
     .filter(b => [b.title,b.author,b.publisher,...b.tags].join(' ').toLowerCase().includes(q))
     .sort((a,b) => b[order].localeCompare(a[order]));
@@ -193,7 +198,8 @@ function renderStats(){
   const avg = timed.length ? (timed.reduce((s,x) => s+x.d, 0) / timed.length).toFixed(1) : '−';
   const months = Array.from({length:12}, (_,i) => list.filter(b => +b.finishedAt.slice(5,7) === i+1).length);
   const max = Math.max(1, ...months);
-  const want = books.filter(b => b.status === 'want').sort((a,b) => a.addedAt.localeCompare(b.addedAt));
+  const piled = books.filter(b => b.status === 'stacked').sort((a,b) => a.stackedAt.localeCompare(b.stackedAt));
+  const wanted = books.filter(b => b.status === 'want').length;
   const best = list.filter(b => b.best).sort((a,b) => b.finishedAt.localeCompare(a.finishedAt));
   const stat = (label, v) => `<div class="stat"><b>${v}</b><span class="sub">${label}</span></div>`;
 
@@ -213,14 +219,14 @@ function renderStats(){
   ${ratioHtml('タグごとの割合', count(list, b => b.tags), list.length)}
   <section class="card"><h2>ベスト${year==='all'?'に選んだ本':'3'}</h2><div class="shelf">${best.map(shelfItem).join('')}</div>${best.length?'':'<div class="sub">読んだ本の「編集」から選べます。</div>'}</section>
   <section class="card"><h2>本棚（${list.length}冊）</h2><div class="shelf">${list.map(shelfItem).join('')}</div></section>
-  <section class="card"><h2>積読メーター（現在）</h2><div>読みたい本：<b>${want.length}冊</b></div>
-  ${want.length ? `<div class="sub">一番長く待っている本：${esc(want[0].title)}（${Math.max(0,dayDiff(want[0].addedAt, today()))}日）</div>` : ''}</section>`;
+  <section class="card"><h2>積読メーター（現在）</h2><div>積読中：<b>${piled.length}冊</b>　読みたい：<b>${wanted}冊</b></div>
+  ${piled.length && piled[0].stackedAt ? `<div class="sub">一番長く積んでいる本：${esc(piled[0].title)}（${Math.max(0,dayDiff(piled[0].stackedAt, today()))}日）</div>` : ''}</section>`;
   $('year').onchange = e => { year = e.target.value; renderStats(); };
 }
 
 function render(){
   $('tabs').innerHTML = [...Object.entries(STATUS), ['stats','記録']].map(([k,v]) =>
-    `<button data-tab="${k}" aria-selected="${k===tab}">${v}${k==='stats'?'':` ${books.filter(b=>b.status===k).length}`}</button>`).join('');
+    `<button data-tab="${k}" aria-selected="${k===tab}">${v}<small>${k==='stats'?'':books.filter(b=>b.status===k).length+'冊'}</small></button>`).join('');
   if (tab === 'stats') return renderStats();
   $('main').innerHTML = `<input id="filter" type="search" placeholder="登録した本を絞り込む" aria-label="登録した本を絞り込む" value="${esc(query)}" style="margin-bottom:10px"><div id="list"></div>`;
   $('filter').oninput = e => { query = e.target.value; renderList(); };
@@ -230,10 +236,12 @@ function render(){
 // ステータスに合わせて日付欄を出し、空なら今日を自動で入れる
 function syncStatus(autofill){
   const s = $('f-status').value;
-  $('w-started').hidden = s === 'want';
+  $('w-stacked').hidden = s === 'want' || (s !== 'stacked' && !$('f-stacked').value);
+  $('w-started').hidden = s === 'want' || s === 'stacked';
   $('w-finished').hidden = s !== 'done';
   $('w-review').hidden = s !== 'done';
   if (!autofill) return;
+  if (s === 'stacked' && !$('f-stacked').value) $('f-stacked').value = today();
   if (s === 'reading' && !$('f-started').value) $('f-started').value = today();
   if (s === 'done' && !$('f-finished').value) $('f-finished').value = today();
 }
@@ -243,7 +251,7 @@ function openEditor(book, newStatus){
   const b = book || {status: tab === 'stats' ? 'want' : tab, format:'文庫', tags:[], rating:0};
   $('form').reset();
   $('editorTitle').textContent = book ? '本を編集' : '本を登録';
-  for (const [id, key] of [['title','title'],['author','author'],['publisher','publisher'],['cover','cover'],['format','format'],['status','status'],['started','startedAt'],['finished','finishedAt'],['memo','memo'],['rating','rating']])
+  for (const [id, key] of [['title','title'],['author','author'],['publisher','publisher'],['cover','cover'],['format','format'],['status','status'],['stacked','stackedAt'],['started','startedAt'],['finished','finishedAt'],['memo','memo'],['rating','rating']])
     $('f-'+id).value = b[key] ?? '';
   if (newStatus) $('f-status').value = newStatus;
   $('f-tags').value = b.tags.join(', ');
@@ -264,12 +272,14 @@ $('form').onsubmit = e => {
   const b = clean({
     ...editing, title: v('title'), author: v('author'), publisher: v('publisher'), format: v('format'), status,
     tags: [...new Set(v('tags').split(/[,、，]/).map(s => s.trim()).filter(Boolean))], cover: v('cover'),
-    startedAt: status === 'want' ? '' : v('started'), finishedAt: status === 'done' ? v('finished') : '',
+    stackedAt: status === 'want' ? '' : v('stacked'),
+    startedAt: status === 'want' || status === 'stacked' ? '' : v('started'), finishedAt: status === 'done' ? v('finished') : '',
     rating: status === 'done' ? v('rating') : 0, memo: status === 'done' ? v('memo') : '',
     best: status === 'done' && $('f-best').checked
   });
   if (!b) return alert('タイトルを入力してください。');
   if (b.startedAt && b.finishedAt && b.finishedAt < b.startedAt) return alert('読み終わった日が、読み始めた日より前になっています。');
+  if (b.stackedAt && [b.startedAt, b.finishedAt].some(d => d && d < b.stackedAt)) return alert('積読にした日が、読み始めた日や読み終わった日より後になっています。');
   if (b.best && books.filter(x => x.id !== b.id && x.best && x.finishedAt.slice(0,4) === b.finishedAt.slice(0,4)).length >= 3)
     return alert('この年のベスト3はすでに3冊選ばれています。');
   if (!editing && books.some(x => x.title === b.title && x.author === b.author) && !confirm('同じ本が登録されています。追加しますか？')) return;
@@ -285,6 +295,7 @@ $('main').onclick = e => {
   const act = el.dataset.act;
   if (act === 'edit') openEditor(b);
   if (act === 'delete' && confirm(`「${b.title}」を削除しますか？`)) commit(books.filter(x => x.id !== b.id));
+  if (act === 'stack') commit(books.map(x => x.id === b.id ? {...x, status:'stacked', stackedAt: today()} : x));
   if (act === 'start') commit(books.map(x => x.id === b.id ? {...x, status:'reading', startedAt: today()} : x));
   if (act === 'finish') openEditor(b, 'done'); // 日付を確認しつつ評価とメモを入力
 };
