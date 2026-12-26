@@ -1,0 +1,318 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>読書ノート</title>
+<style>
+:root{--bg:#f6f3ee;--card:#fff;--ink:#2b2723;--sub:#7a7168;--line:#e3ddd3;--accent:#2f6f5e;--on:#fff;--star:#b7791f}
+@media (prefers-color-scheme:dark){:root{--bg:#191816;--card:#24221f;--ink:#ece7df;--sub:#a59c91;--line:#3a3631;--accent:#6fbfa7;--on:#10211c;--star:#e0ac55}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Hiragino Sans","Noto Sans JP",sans-serif;line-height:1.5}
+.wrap{max-width:720px;margin:0 auto;padding:0 16px 96px}
+header{display:flex;justify-content:space-between;align-items:center;padding:12px 0}
+h1{font-size:1.2rem;margin:0}
+h2{font-size:1rem;margin:0 0 8px}
+button,input,select,textarea{font:inherit;color:inherit}
+input,select,textarea{width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--card)}
+button,.btn{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:7px 12px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--on)}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;position:sticky;top:0;background:var(--bg);padding:8px 0;z-index:2}
+nav button{padding:8px 2px;font-size:.9rem}
+nav button[aria-selected=true]{background:var(--accent);border-color:var(--accent);color:var(--on)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+.book{display:flex;gap:12px}
+.cover{width:64px;height:92px;flex:none;object-fit:cover;border-radius:4px;background:var(--line);display:flex;align-items:center;justify-content:center;font-size:.65rem;color:var(--sub);text-align:center;overflow:hidden}
+.info{min-width:0;flex:1}
+.title{font-weight:600;overflow-wrap:anywhere}
+.sub{color:var(--sub);font-size:.82rem;overflow-wrap:anywhere}
+.tag{display:inline-block;border:1px solid var(--line);border-radius:99px;padding:0 8px;margin:2px 4px 0 0;font-size:.75rem}
+.stars{color:var(--star)}
+.actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.actions button{font-size:.82rem;padding:4px 10px}
+.fab{position:fixed;right:max(16px,calc(50% - 344px));bottom:20px;border-radius:99px;padding:14px 20px;box-shadow:0 4px 12px #0004;z-index:3}
+dialog{width:min(560px,calc(100% - 24px));max-height:92vh;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);padding:16px}
+dialog::backdrop{background:#0008}
+label{display:block;font-size:.82rem;color:var(--sub);margin-top:10px}
+.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px;text-align:center}
+.stat b{display:block;font-size:1.5rem}
+.months{display:flex;align-items:flex-end;gap:3px;height:140px}
+.month{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;font-size:.7rem;color:var(--sub)}
+.month i{display:block;width:100%;background:var(--accent);border-radius:3px 3px 0 0}
+.bar{margin-bottom:8px;font-size:.85rem}
+.bar div:first-child{display:flex;justify-content:space-between;gap:8px}
+.track{height:8px;background:var(--line);border-radius:99px;overflow:hidden}
+.track i{display:block;height:100%;background:var(--accent)}
+.shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px}
+.shelf button{padding:0;border:0;background:none}
+.shelf .cover{width:100%;height:auto;aspect-ratio:64/92}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><h1>📚 読書ノート</h1><button id="openSettings">⚙️ 設定</button></header>
+  <nav id="tabs"></nav>
+  <main id="main"></main>
+</div>
+<button class="primary fab" id="add">＋ 本を登録</button>
+
+<dialog id="editor">
+  <h2 id="editorTitle">本を登録</h2>
+  <form id="form">
+    <label for="f-title">タイトル（必須）</label>
+    <input id="f-title" required>
+    <label for="f-author">著者（複数は / で区切る）</label><input id="f-author">
+    <label for="f-publisher">出版社</label><input id="f-publisher">
+    <div class="row">
+      <div><label for="f-format">形式</label><select id="f-format"></select></div>
+      <div><label for="f-status">ステータス</label><select id="f-status"></select></div>
+    </div>
+    <label for="f-tags">タグ（任意・カンマ区切り）</label><input id="f-tags">
+    <label for="f-cover">表紙画像のURL（任意）</label><input id="f-cover" type="url">
+    <div class="row">
+      <div id="w-started"><label for="f-started">読み始めた日</label><input id="f-started" type="date"></div>
+      <div id="w-finished"><label for="f-finished">読み終わった日</label><input id="f-finished" type="date"></div>
+    </div>
+    <div id="w-review">
+      <label for="f-rating">評価</label><select id="f-rating"></select>
+      <label for="f-memo">ひとことメモ</label><textarea id="f-memo" rows="3"></textarea>
+      <label><input type="checkbox" id="f-best" style="width:auto"> この年のベスト3に選ぶ</label>
+    </div>
+    <div class="actions" style="justify-content:flex-end">
+      <button type="button" data-close>キャンセル</button><button class="primary">保存</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="settings">
+  <h2>バックアップ</h2>
+  <div class="sub">ブラウザのデータを消すと記録も消えます。定期的に書き出してください。</div>
+  <div class="actions"><button id="export">書き出し</button><button id="import">読み込み</button></div>
+  <input type="file" id="file" accept=".json,application/json" hidden>
+  <div class="actions" style="justify-content:flex-end"><button data-close>閉じる</button></div>
+</dialog>
+
+<script>
+'use strict';
+const STATUS = {want:'読みたい', reading:'読書中', done:'読んだ'};
+const FORMATS = ['文庫','単行本','新書','電子'];
+const KEY = 'bookNote.books';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = n => String(n).padStart(2,'0');
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
+const dayDiff = (a,b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
+const httpsUrl = u => /^https:\/\//i.test(u || '') ? u : '';
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
+
+function load(k, fallback){ try { return JSON.parse(localStorage.getItem(k)) ?? fallback; } catch { return fallback; } }
+function store(k, v){
+  try { localStorage.setItem(k, JSON.stringify(v)); return true; }
+  catch { alert('保存できませんでした。ブラウザの設定や空き容量を確認してください。'); return false; }
+}
+// 読み込んだデータは形をそろえてから使う
+function clean(b){
+  if (!b || typeof b.title !== 'string' || !b.title.trim()) return null;
+  const str = v => typeof v === 'string' ? v : '';
+  const date = v => /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
+  return {
+    id: str(b.id) || uid(), title: b.title.trim(), author: str(b.author), publisher: str(b.publisher),
+    format: FORMATS.includes(b.format) ? b.format : '単行本',
+    status: Object.hasOwn(STATUS, b.status) ? b.status : 'want',
+    tags: Array.isArray(b.tags) ? b.tags.filter(t => typeof t === 'string' && t) : [],
+    cover: httpsUrl(str(b.cover)), addedAt: date(b.addedAt) || today(),
+    startedAt: date(b.startedAt), finishedAt: date(b.finishedAt),
+    rating: Math.min(5, Math.max(0, parseInt(b.rating,10) || 0)), memo: str(b.memo), best: !!b.best
+  };
+}
+
+let books = load(KEY, []).map(clean).filter(Boolean);
+let tab = 'want', year = today().slice(0,4), query = '', editing = null;
+
+function commit(next){ if (!store(KEY, next)) return false; books = next; render(); return true; }
+
+const coverHtml = b => b.cover
+  ? `<img class="cover" src="${esc(b.cover)}" alt="${esc(b.title)}" loading="lazy">`
+  : `<div class="cover">${esc(b.title.slice(0,20))}</div>`;
+const stars = n => n ? `<span class="stars">${'★'.repeat(n)}${'☆'.repeat(5-n)}</span>` : '';
+
+function cardHtml(b){
+  const dates = [
+    b.status === 'want' ? `登録 ${b.addedAt}` : '',
+    b.status !== 'want' && b.startedAt ? `開始 ${b.startedAt}` : '',
+    b.status === 'done' && b.finishedAt ? `読了 ${b.finishedAt}` : ''
+  ].filter(Boolean).join('　');
+  return `<article class="card book" data-id="${esc(b.id)}">${coverHtml(b)}<div class="info">
+    <div class="title">${esc(b.title)}</div>
+    <div class="sub">${esc([b.author, b.publisher, b.format].filter(Boolean).join(' ・ '))}</div>
+    <div class="sub">${esc(dates)}</div>
+    <div>${stars(b.rating)} ${b.tags.map(t => `<span class="tag">${esc(t)}</span>`).join('')}</div>
+    ${b.memo ? `<div class="sub">📝 ${esc(b.memo)}</div>` : ''}
+    <div class="actions">
+      ${b.status === 'want' ? '<button class="primary" data-act="start">読み始める</button>' : ''}
+      ${b.status === 'reading' ? '<button class="primary" data-act="finish">読み終わった</button>' : ''}
+      <button data-act="edit">編集</button><button data-act="delete">削除</button>
+    </div></div></article>`;
+}
+
+function renderList(){
+  const q = query.toLowerCase();
+  const order = {want:'addedAt', reading:'startedAt', done:'finishedAt'}[tab];
+  const list = books.filter(b => b.status === tab)
+    .filter(b => [b.title,b.author,b.publisher,...b.tags].join(' ').toLowerCase().includes(q))
+    .sort((a,b) => b[order].localeCompare(a[order]));
+  $('list').innerHTML = list.map(cardHtml).join('') ||
+    `<div class="card sub">${q ? '該当する本がありません。' : 'まだ本がありません。「＋ 本を登録」から追加できます。'}</div>`;
+}
+
+function count(list, keys){
+  const m = new Map();
+  list.forEach(b => [...new Set(keys(b))].forEach(k => m.set(k, (m.get(k) || 0) + 1)));
+  return [...m].sort((a,b) => b[1]-a[1] || a[0].localeCompare(b[0],'ja'));
+}
+function ratioHtml(title, rows, total, note=''){
+  if (rows.length > 8) rows = [...rows.slice(0,8), ['その他', rows.slice(8).reduce((s,r) => s+r[1], 0)]];
+  return `<section class="card"><h2>${title}</h2>${rows.map(([name,n]) => {
+    const p = Math.round(n/total*100);
+    return `<div class="bar"><div><span>${esc(name)}</span><span>${n}冊・${p}%</span></div><div class="track"><i style="width:${p}%"></i></div></div>`;
+  }).join('') || '<div class="sub">データがありません。</div>'}${note ? `<div class="sub">${note}</div>` : ''}</section>`;
+}
+const shelfItem = b => `<button data-id="${esc(b.id)}" data-act="edit" title="${esc(b.title)}">${coverHtml(b)}</button>`;
+
+function renderStats(){
+  const done = books.filter(b => b.status === 'done');
+  const years = [...new Set([today().slice(0,4), ...done.map(b => b.finishedAt.slice(0,4)).filter(Boolean)])].sort().reverse();
+  if (year !== 'all' && !years.includes(year)) year = years[0];
+  const list = year === 'all' ? done : done.filter(b => b.finishedAt.startsWith(year));
+  // 開始日と読了日の両方を含めて数える（同じ日なら1日）
+  const timed = list.filter(b => b.startedAt && b.finishedAt && b.finishedAt >= b.startedAt)
+    .map(b => ({b, d: dayDiff(b.startedAt, b.finishedAt) + 1})).sort((a,b) => a.d-b.d);
+  const avg = timed.length ? (timed.reduce((s,x) => s+x.d, 0) / timed.length).toFixed(1) : '−';
+  const months = Array.from({length:12}, (_,i) => list.filter(b => +b.finishedAt.slice(5,7) === i+1).length);
+  const max = Math.max(1, ...months);
+  const want = books.filter(b => b.status === 'want').sort((a,b) => a.addedAt.localeCompare(b.addedAt));
+  const best = list.filter(b => b.best).sort((a,b) => b.finishedAt.localeCompare(a.finishedAt));
+  const stat = (label, v) => `<div class="stat"><b>${v}</b><span class="sub">${label}</span></div>`;
+
+  $('main').innerHTML = `
+  <label for="year">集計する期間</label>
+  <select id="year" style="margin-bottom:10px">${[...years,'all'].map(y => `<option value="${y}" ${y===year?'selected':''}>${y==='all'?'全期間':y+'年'}</option>`).join('')}</select>
+  <div class="stats">${stat('読了', list.length+'冊')}${stat('累計読了', done.length+'冊')}${stat('平均日数', avg+(timed.length?'日':''))}</div>
+  ${year === 'all' ? '' : `<section class="card"><h2>月別の読了数</h2><div class="months">${months.map((n,i) =>
+    `<div class="month"><span>${n||''}</span><i style="height:${n/max*75}%"></i><span>${i+1}月</span></div>`).join('')}</div></section>`}
+  <section class="card"><h2>読了までの日数</h2>${timed.length ? `
+    <div>最短 <b>${timed[0].d}日</b>：${esc(timed[0].b.title)}</div>
+    <div>最長 <b>${timed.at(-1).d}日</b>：${esc(timed.at(-1).b.title)}</div>
+    <details><summary>本ごとの日数（${timed.length}冊）</summary>${timed.map(x => `<div class="sub">${x.d}日　${esc(x.b.title)}</div>`).join('')}</details>`
+    : '<div class="sub">開始日と読了日の両方がある本が対象です。</div>'}</section>
+  ${ratioHtml('著者ごとの割合', count(list, b => { const a = b.author.split(/[\/／]/).map(s => s.replace(/\s+/g,'')).filter(Boolean); return a.length ? a : ['著者未入力']; }), list.length, '共著は著者それぞれに1冊と数えます。')}
+  ${ratioHtml('形式ごとの割合', count(list, b => [b.format]), list.length)}
+  ${ratioHtml('タグごとの割合', count(list, b => b.tags), list.length)}
+  <section class="card"><h2>ベスト${year==='all'?'に選んだ本':'3'}</h2><div class="shelf">${best.map(shelfItem).join('')}</div>${best.length?'':'<div class="sub">読んだ本の「編集」から選べます。</div>'}</section>
+  <section class="card"><h2>本棚（${list.length}冊）</h2><div class="shelf">${list.map(shelfItem).join('')}</div></section>
+  <section class="card"><h2>積読メーター（現在）</h2><div>読みたい本：<b>${want.length}冊</b></div>
+  ${want.length ? `<div class="sub">一番長く待っている本：${esc(want[0].title)}（${Math.max(0,dayDiff(want[0].addedAt, today()))}日）</div>` : ''}</section>`;
+  $('year').onchange = e => { year = e.target.value; renderStats(); };
+}
+
+function render(){
+  $('tabs').innerHTML = [...Object.entries(STATUS), ['stats','記録']].map(([k,v]) =>
+    `<button data-tab="${k}" aria-selected="${k===tab}">${v}${k==='stats'?'':` ${books.filter(b=>b.status===k).length}`}</button>`).join('');
+  if (tab === 'stats') return renderStats();
+  $('main').innerHTML = `<input id="filter" type="search" placeholder="登録した本を絞り込む" aria-label="登録した本を絞り込む" value="${esc(query)}" style="margin-bottom:10px"><div id="list"></div>`;
+  $('filter').oninput = e => { query = e.target.value; renderList(); };
+  renderList();
+}
+
+// ステータスに合わせて日付欄を出し、空なら今日を自動で入れる
+function syncStatus(autofill){
+  const s = $('f-status').value;
+  $('w-started').hidden = s === 'want';
+  $('w-finished').hidden = s !== 'done';
+  $('w-review').hidden = s !== 'done';
+  if (!autofill) return;
+  if (s === 'reading' && !$('f-started').value) $('f-started').value = today();
+  if (s === 'done' && !$('f-finished').value) $('f-finished').value = today();
+}
+
+function openEditor(book, newStatus){
+  editing = book;
+  const b = book || {status: tab === 'stats' ? 'want' : tab, format:'文庫', tags:[], rating:0};
+  $('form').reset();
+  $('editorTitle').textContent = book ? '本を編集' : '本を登録';
+  for (const [id, key] of [['title','title'],['author','author'],['publisher','publisher'],['cover','cover'],['format','format'],['status','status'],['started','startedAt'],['finished','finishedAt'],['memo','memo'],['rating','rating']])
+    $('f-'+id).value = b[key] ?? '';
+  if (newStatus) $('f-status').value = newStatus;
+  $('f-tags').value = b.tags.join(', ');
+  $('f-best').checked = !!b.best;
+  syncStatus(!book || !!newStatus);
+  $('editor').showModal();
+}
+
+$('f-format').innerHTML = FORMATS.map(f => `<option>${f}</option>`).join('');
+$('f-status').innerHTML = Object.entries(STATUS).map(([k,v]) => `<option value="${k}">${v}</option>`).join('');
+$('f-rating').innerHTML = '<option value="0">未評価</option>' + [5,4,3,2,1].map(n => `<option value="${n}">${'★'.repeat(n)}</option>`).join('');
+$('f-status').onchange = () => syncStatus(true);
+
+$('form').onsubmit = e => {
+  e.preventDefault();
+  const v = id => $('f-'+id).value.trim();
+  const status = v('status');
+  const b = clean({
+    ...editing, title: v('title'), author: v('author'), publisher: v('publisher'), format: v('format'), status,
+    tags: [...new Set(v('tags').split(/[,、，]/).map(s => s.trim()).filter(Boolean))], cover: v('cover'),
+    startedAt: status === 'want' ? '' : v('started'), finishedAt: status === 'done' ? v('finished') : '',
+    rating: status === 'done' ? v('rating') : 0, memo: status === 'done' ? v('memo') : '',
+    best: status === 'done' && $('f-best').checked
+  });
+  if (!b) return alert('タイトルを入力してください。');
+  if (b.startedAt && b.finishedAt && b.finishedAt < b.startedAt) return alert('読み終わった日が、読み始めた日より前になっています。');
+  if (b.best && books.filter(x => x.id !== b.id && x.best && x.finishedAt.slice(0,4) === b.finishedAt.slice(0,4)).length >= 3)
+    return alert('この年のベスト3はすでに3冊選ばれています。');
+  if (!editing && books.some(x => x.title === b.title && x.author === b.author) && !confirm('同じ本が登録されています。追加しますか？')) return;
+  const next = editing ? books.map(x => x.id === b.id ? b : x) : [...books, b];
+  if (!editing && tab !== 'stats') tab = b.status;
+  if (commit(next)) $('editor').close();
+};
+
+$('tabs').onclick = e => { const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; query = ''; render(); } };
+$('main').onclick = e => {
+  const el = e.target.closest('[data-act]'); if (!el) return;
+  const b = books.find(x => x.id === el.closest('[data-id]').dataset.id);
+  const act = el.dataset.act;
+  if (act === 'edit') openEditor(b);
+  if (act === 'delete' && confirm(`「${b.title}」を削除しますか？`)) commit(books.filter(x => x.id !== b.id));
+  if (act === 'start') commit(books.map(x => x.id === b.id ? {...x, status:'reading', startedAt: today()} : x));
+  if (act === 'finish') openEditor(b, 'done'); // 日付を確認しつつ評価とメモを入力
+};
+$('add').onclick = () => openEditor(null);
+document.querySelectorAll('[data-close]').forEach(x => x.onclick = () => x.closest('dialog').close());
+$('openSettings').onclick = () => $('settings').showModal();
+$('export').onclick = () => {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({books}, null, 2)], {type:'application/json'}));
+  a.download = `books-backup-${today()}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$('import').onclick = () => $('file').click();
+$('file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const list = JSON.parse(await f.text()).books.map(clean).filter(Boolean);
+    if (confirm(`${list.length}冊を読み込みます。同じ本はファイルの内容で上書きします。`)) {
+      const map = new Map(books.map(b => [b.id, b]));
+      list.forEach(b => map.set(b.id, b));
+      if (commit([...map.values()])) alert('読み込みました。');
+    }
+  } catch { alert('このファイルは読み込めませんでした。'); }
+  e.target.value = '';
+};
+
+render();
+</script>
+</body>
+</html>
