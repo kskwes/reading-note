@@ -324,7 +324,12 @@ $('findCover').onclick = () => {
   const title = $('f-title').value.trim();
   if (!title) return alert('先にタイトルを入力してください。');
   const q = [title, $('f-author').value.trim(), '表紙'].filter(Boolean).join(' ');
-  window.open('https://www.google.com/search?udm=2&q=' + encodeURIComponent(q), '_blank', 'noopener');
+  const url = 'https://www.google.com/search?udm=2&q=' + encodeURIComponent(q);
+  // iPhoneのホーム画面アプリや他のブラウザからは、Safariを指定して開く（Appleの公式な仕組みではない）
+  const ua = navigator.userAgent;
+  if (/iPhone|iPad|iPod/.test(ua) && (navigator.standalone || /CriOS|FxiOS|EdgiOS|GSA\/|Line\//.test(ua)))
+    location.href = 'x-safari-' + url;
+  else window.open(url, '_blank', 'noopener');
 };
 $('pasteCover').onclick = async () => {
   try {
