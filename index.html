@@ -74,7 +74,15 @@ label{display:block;font-size:.82rem;color:var(--sub);margin-top:10px}
       <div><label for="f-status">ステータス</label><select id="f-status"></select></div>
     </div>
     <label for="f-tags">タグ（任意・カンマ区切り）</label><input id="f-tags">
-    <label for="f-cover">表紙画像のURL（任意）</label><input id="f-cover" type="url">
+    <label for="f-cover">表紙（任意）</label>
+    <div class="actions" style="margin-top:0">
+      <button type="button" id="findCover">🔍 画像を検索</button>
+      <button type="button" id="pasteCover">📋 貼り付け</button>
+      <button type="button" id="pickCover">🖼 写真から選ぶ</button>
+    </div>
+    <input type="file" id="coverFile" accept="image/*" hidden>
+    <input id="f-cover" type="url" placeholder="画像のURLでも登録できます" style="margin-top:6px">
+    <div class="actions" id="coverPreview" style="align-items:flex-end" hidden><img class="cover" id="coverImg" alt="表紙の確認"><button type="button" id="removeCover">表紙を外す</button></div>
     <div class="row">
       <div id="w-stacked"><label for="f-stacked">積読にした日</label><input id="f-stacked" type="date"></div>
       <div id="w-started"><label for="f-started">読み始めた日</label><input id="f-started" type="date"></div>
@@ -109,7 +117,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const pad = n => String(n).padStart(2,'0');
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`; };
 const dayDiff = (a,b) => Math.round((Date.parse(b) - Date.parse(a)) / 86400000);
-const httpsUrl = u => /^https:\/\//i.test(u || '') ? u : '';
+const httpsUrl = u => /^(https:\/\/|data:image\/(jpeg|png|webp|gif);base64,)/i.test(u || '') ? u : '';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
 
 function load(k, fallback){ try { return JSON.parse(localStorage.getItem(k)) ?? fallback; } catch { return fallback; } }
@@ -259,6 +267,7 @@ function openEditor(book, newStatus){
   $('f-tags').value = b.tags.join(', ');
   $('f-best').checked = !!b.best;
   syncStatus(!book || !!newStatus);
+  syncCover();
   $('editor').showModal();
 }
 
@@ -289,6 +298,55 @@ $('form').onsubmit = e => {
   if (!editing && tab !== 'stats') tab = b.status;
   if (commit(next)) $('editor').close();
 };
+
+// 表紙：画像検索、貼り付け、写真の取り込み
+function syncCover(){
+  const v = $('f-cover').value.trim(), url = httpsUrl(v);
+  $('f-cover').hidden = v.startsWith('data:'); // 取り込んだ画像は長い文字列なので隠す
+  $('coverPreview').hidden = !url;
+  if (url) $('coverImg').src = url; else $('coverImg').removeAttribute('src');
+}
+const setCover = v => { $('f-cover').value = v; syncCover(); };
+// 保存容量を節約するため、幅240pxまでに縮小して取り込む
+async function useImage(blob){
+  const src = URL.createObjectURL(blob);
+  try {
+    const img = new Image(); img.src = src; await img.decode();
+    const scale = Math.min(1, 240 / img.naturalWidth, 360 / img.naturalHeight);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.naturalWidth * scale)); c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0,0,c.width,c.height); g.drawImage(img,0,0,c.width,c.height);
+    setCover(c.toDataURL('image/jpeg', .8));
+  } catch { alert('この画像は読み込めませんでした。'); }
+  finally { URL.revokeObjectURL(src); }
+}
+$('findCover').onclick = () => {
+  const title = $('f-title').value.trim();
+  if (!title) return alert('先にタイトルを入力してください。');
+  const q = [title, $('f-author').value.trim(), '表紙'].filter(Boolean).join(' ');
+  window.open('https://www.google.com/search?udm=2&q=' + encodeURIComponent(q), '_blank', 'noopener');
+};
+$('pasteCover').onclick = async () => {
+  try {
+    for (const item of await navigator.clipboard.read()) {
+      const type = item.types.find(t => t.startsWith('image/'));
+      if (type) return useImage(await item.getType(type));
+      if (item.types.includes('text/plain')) {
+        const text = (await (await item.getType('text/plain')).text()).trim();
+        if (httpsUrl(text)) return setCover(text);
+      }
+    }
+    alert('コピーされた画像が見つかりません。画像を長押し（右クリック）してコピーしてください。');
+  } catch { alert('貼り付けできませんでした。画像を保存して「写真から選ぶ」をお使いください。'); }
+};
+$('editor').addEventListener('paste', e => {
+  const file = [...e.clipboardData.files].find(f => f.type.startsWith('image/'));
+  if (file) { e.preventDefault(); useImage(file); }
+});
+$('pickCover').onclick = () => $('coverFile').click();
+$('coverFile').onchange = e => { const f = e.target.files[0]; if (f) useImage(f); e.target.value = ''; };
+$('f-cover').oninput = syncCover;
+$('removeCover').onclick = () => setCover('');
 
 $('tabs').onclick = e => { const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; query = ''; render(); } };
 $('main').onclick = e => {
