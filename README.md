@@ -1,5 +1,7 @@
 # 📚 読書ノート
 
+https://kskwes.github.io/reading-note/
+
 「読みたい本」「積読中の本」「読んでいる本」「読み終わった本」を記録するWebアプリです。
 HTMLファイル1つで動き、GitHub Pagesで公開できます。登録やAPIキーは不要です。
 
