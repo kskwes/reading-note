@@ -32,6 +32,8 @@ nav button[aria-selected=true]{background:var(--accent);border-color:var(--accen
 .tag{display:inline-block;background:var(--c);color:#fff;border-radius:99px;padding:0 8px;margin:2px 4px 0 0;font-size:.75rem}
 .tagrow{display:flex;align-items:center;gap:8px;margin-bottom:6px}.tagrow .sub{margin-right:auto}.tagrow button{font-size:.8rem;padding:4px 8px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.chips:empty{display:none}
+.chip[data-format]{border-radius:8px}
+.chip[aria-pressed=true][data-format]{color:var(--on)}
 .chip{border:2px solid var(--c);border-radius:99px;padding:3px 12px;font-size:.85rem}
 .chip[aria-pressed=true]{background:var(--c);color:#fff}
 input[type=date]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;min-height:2.6em;text-align:left}
@@ -41,6 +43,7 @@ input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0}
 .actions button{font-size:.82rem;padding:4px 10px}
 .fab{position:fixed;right:max(16px,calc(50% - 344px));bottom:20px;border-radius:99px;padding:14px 20px;box-shadow:0 4px 12px #0004;z-index:3}
 dialog{width:min(560px,calc(100% - 24px));max-height:92vh;border:1px solid var(--line);border-radius:14px;background:var(--bg);color:var(--ink);padding:16px}
+dialog:focus{outline:none}
 dialog::backdrop{background:#0008}
 label{display:block;font-size:.82rem;color:var(--sub);margin-top:10px}
 .row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
@@ -75,7 +78,7 @@ label{display:block;font-size:.82rem;color:var(--sub);margin-top:10px}
 </div>
 <button class="primary fab" id="add">＋ 本を登録</button>
 
-<dialog id="editor">
+<dialog id="editor" tabindex="-1">
   <h2 id="editorTitle">本を登録</h2>
   <form id="form">
     <label for="f-title">タイトル（必須）</label>
@@ -162,7 +165,7 @@ function clean(b){
 let view = load(VIEWKEY, 'detail') === 'cover' ? 'cover' : 'detail';
 let books = load(KEY, []).map(clean).filter(Boolean);
 let tab = 'want', year = today().slice(0,4), query = '', editing = null;
-const tagFilter = new Set();
+const tagFilter = new Set(), formatFilter = new Set();
 let untagged = false; // 「タグなし」の絞り込み（タグの選択とは同時に使わない）
 
 // タグの一覧は本とは別にも保存し、使っている本がなくても残す
@@ -205,19 +208,24 @@ function renderList(){
   [...tagFilter].forEach(t => { if (!used.has(t)) tagFilter.delete(t); });
   const hasUntagged = books.some(b => b.status === tab && !b.tags.length);
   if (!hasUntagged) untagged = false;
+  const formats = FORMATS.filter(f => books.some(b => b.status === tab && b.format === f));
+  [...formatFilter].forEach(f => { if (!formats.includes(f)) formatFilter.delete(f); });
+  $('formatFilter').innerHTML = formats.map(f =>
+    `<button type="button" class="chip" style="--c:var(--accent)" data-format="${f}" aria-pressed="${formatFilter.has(f)}">${formatFilter.has(f)?'✓ ':''}${f}</button>`).join('');
   $('tagFilter').innerHTML = allTags().filter(t => used.has(t)).map(t =>
     `<button type="button" class="chip" style="--c:${tagColor(t)}" data-filter="${esc(t)}" aria-pressed="${tagFilter.has(t)}">${tagFilter.has(t)?'✓ ':''}${esc(t)}</button>`).join('')
     + (hasUntagged ? `<button type="button" class="chip" style="--c:#6b665f" data-untagged aria-pressed="${untagged}">${untagged?'✓ ':''}タグなし</button>` : '');
   const q = query.toLowerCase();
   const order = {want:'addedAt', stacked:'addedAt', reading:'startedAt', done:'finishedAt'}[tab];
   const list = books.filter(b => b.status === tab)
+    .filter(b => !formatFilter.size || formatFilter.has(b.format))
     .filter(b => untagged ? !b.tags.length : [...tagFilter].every(t => b.tags.includes(t)))
     .filter(b => [b.title,b.author,b.memo,...b.tags].join(' ').toLowerCase().includes(q))
     .sort((a,b) => b[order].localeCompare(a[order]));
   const html = view === 'cover' && list.length
     ? `<div class="shelf grid3">${list.map(shelfItem).join('')}</div>`
     : list.map(cardHtml).join('');
-  const filtering = q || untagged || tagFilter.size;
+  const filtering = q || untagged || tagFilter.size || formatFilter.size;
   $('hits').textContent = filtering ? `${list.length}冊` : '';
   $('list').innerHTML = html ||
     `<div class="card sub">${filtering ? '該当する本がありません。' : 'まだ本がありません。「＋ 本を登録」から追加できます。'}</div>`;
@@ -278,7 +286,8 @@ function render(){
     `<button data-tab="${k}" aria-selected="${k===tab}">${v}<small>${k==='stats'?'':books.filter(b=>b.status===k).length+'冊'}</small></button>`).join('');
   if (tab === 'stats') return renderStats();
   $('main').innerHTML = `<input id="filter" type="search" placeholder="登録した本を絞り込む" aria-label="登録した本を絞り込む" value="${esc(query)}" style="margin-bottom:8px">
-  <div id="tagFilter" class="chips"></div>
+  <div id="formatFilter" class="chips" aria-label="形式で絞り込む"></div>
+  <div id="tagFilter" class="chips" aria-label="タグで絞り込む"></div>
   <div class="viewswitch"><span id="hits" class="sub"></span>${[['detail','☰ 詳細'],['cover','▦ 表紙']].map(([k,v]) => `<button type="button" data-view="${k}" aria-pressed="${k===view}">${v}</button>`).join('')}</div><div id="list"></div>`;
   $('filter').oninput = e => { query = e.target.value; renderList(); };
   renderList();
@@ -309,6 +318,8 @@ function openEditor(book, newStatus){
   syncStatus(!book || !!newStatus);
   syncCover();
   $('editor').showModal();
+  $('editor').focus(); // 最初の入力欄への自動フォーカスを外す
+  $('editor').scrollTop = 0;
 }
 
 // タグの色は、タグが初めて現れた順に割り当てる
@@ -443,8 +454,10 @@ $('coverFile').onchange = e => { const f = e.target.files[0]; if (f) useImage(f)
 $('f-cover').oninput = syncCover;
 $('removeCover').onclick = () => setCover('');
 
-$('tabs').onclick = e => { const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; query = ''; tagFilter.clear(); untagged = false; render(); } };
+$('tabs').onclick = e => { const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; query = ''; tagFilter.clear(); formatFilter.clear(); untagged = false; render(); } };
 $('main').onclick = e => {
+  const m = e.target.closest('[data-format]');
+  if (m) { const f = m.dataset.format; formatFilter.has(f) ? formatFilter.delete(f) : formatFilter.add(f); renderList(); return; }
   const f = e.target.closest('[data-filter]');
   if (f) { const t = f.dataset.filter; untagged = false; tagFilter.has(t) ? tagFilter.delete(t) : tagFilter.add(t); renderList(); return; }
   if (e.target.closest('[data-untagged]')) { untagged = !untagged; tagFilter.clear(); renderList(); return; }
