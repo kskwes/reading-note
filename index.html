@@ -163,6 +163,7 @@ let view = load(VIEWKEY, 'detail') === 'cover' ? 'cover' : 'detail';
 let books = load(KEY, []).map(clean).filter(Boolean);
 let tab = 'want', year = today().slice(0,4), query = '', editing = null;
 const tagFilter = new Set();
+let untagged = false; // 「タグなし」の絞り込み（タグの選択とは同時に使わない）
 
 // タグの一覧は本とは別にも保存し、使っている本がなくても残す
 const cleanTags = a => Array.isArray(a) ? a.filter(t => typeof t === 'string' && t.trim()).map(t => t.trim()) : [];
@@ -202,18 +203,21 @@ function cardHtml(b){
 function renderList(){
   const used = new Set(books.filter(b => b.status === tab).flatMap(b => b.tags));
   [...tagFilter].forEach(t => { if (!used.has(t)) tagFilter.delete(t); });
+  const hasUntagged = books.some(b => b.status === tab && !b.tags.length);
+  if (!hasUntagged) untagged = false;
   $('tagFilter').innerHTML = allTags().filter(t => used.has(t)).map(t =>
-    `<button type="button" class="chip" style="--c:${tagColor(t)}" data-filter="${esc(t)}" aria-pressed="${tagFilter.has(t)}">${tagFilter.has(t)?'✓ ':''}${esc(t)}</button>`).join('');
+    `<button type="button" class="chip" style="--c:${tagColor(t)}" data-filter="${esc(t)}" aria-pressed="${tagFilter.has(t)}">${tagFilter.has(t)?'✓ ':''}${esc(t)}</button>`).join('')
+    + (hasUntagged ? `<button type="button" class="chip" style="--c:#6b665f" data-untagged aria-pressed="${untagged}">${untagged?'✓ ':''}タグなし</button>` : '');
   const q = query.toLowerCase();
   const order = {want:'addedAt', stacked:'addedAt', reading:'startedAt', done:'finishedAt'}[tab];
   const list = books.filter(b => b.status === tab)
-    .filter(b => [...tagFilter].every(t => b.tags.includes(t)))
+    .filter(b => untagged ? !b.tags.length : [...tagFilter].every(t => b.tags.includes(t)))
     .filter(b => [b.title,b.author,b.memo,...b.tags].join(' ').toLowerCase().includes(q))
     .sort((a,b) => b[order].localeCompare(a[order]));
   const html = view === 'cover' && list.length
     ? `<div class="shelf grid3">${list.map(shelfItem).join('')}</div>`
     : list.map(cardHtml).join('');
-  const filtering = q || tagFilter.size;
+  const filtering = q || untagged || tagFilter.size;
   $('hits').textContent = filtering ? `${list.length}冊` : '';
   $('list').innerHTML = html ||
     `<div class="card sub">${filtering ? '該当する本がありません。' : 'まだ本がありません。「＋ 本を登録」から追加できます。'}</div>`;
@@ -439,10 +443,11 @@ $('coverFile').onchange = e => { const f = e.target.files[0]; if (f) useImage(f)
 $('f-cover').oninput = syncCover;
 $('removeCover').onclick = () => setCover('');
 
-$('tabs').onclick = e => { const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; query = ''; tagFilter.clear(); render(); } };
+$('tabs').onclick = e => { const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; query = ''; tagFilter.clear(); untagged = false; render(); } };
 $('main').onclick = e => {
   const f = e.target.closest('[data-filter]');
-  if (f) { const t = f.dataset.filter; tagFilter.has(t) ? tagFilter.delete(t) : tagFilter.add(t); renderList(); return; }
+  if (f) { const t = f.dataset.filter; untagged = false; tagFilter.has(t) ? tagFilter.delete(t) : tagFilter.add(t); renderList(); return; }
+  if (e.target.closest('[data-untagged]')) { untagged = !untagged; tagFilter.clear(); renderList(); return; }
   const v = e.target.closest('[data-view]');
   if (v) { view = v.dataset.view; store(VIEWKEY, view); render(); return; }
   const el = e.target.closest('[data-act]'); if (!el) return;
