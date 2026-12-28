@@ -30,6 +30,7 @@ nav button[aria-selected=true]{background:var(--accent);border-color:var(--accen
 .title{font-weight:600;overflow-wrap:anywhere}
 .sub{color:var(--sub);font-size:.82rem;overflow-wrap:anywhere}
 .tag{display:inline-block;background:var(--c);color:#fff;border-radius:99px;padding:0 8px;margin:2px 4px 0 0;font-size:.75rem}
+.tagrow{display:flex;align-items:center;gap:8px;margin-bottom:6px}.tagrow .sub{margin-right:auto}.tagrow button{font-size:.8rem;padding:4px 8px}
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.chips:empty{display:none}
 .chip{border:2px solid var(--c);border-radius:99px;padding:3px 12px;font-size:.85rem}
 .chip[aria-pressed=true]{background:var(--c);color:#fff}
@@ -105,7 +106,9 @@ label{display:block;font-size:.82rem;color:var(--sub);margin-top:10px}
 </dialog>
 
 <dialog id="settings">
-  <h2>バックアップ</h2>
+  <h2>タグの管理</h2>
+  <div id="tagAdmin"></div>
+  <h2 style="margin-top:20px">バックアップ</h2>
   <div class="sub">ブラウザのデータを消すと記録も消えます。定期的に書き出してください。</div>
   <div class="actions"><button id="export">書き出し</button><button id="import">読み込み</button></div>
   <input type="file" id="file" accept=".json,application/json" hidden>
@@ -116,7 +119,7 @@ label{display:block;font-size:.82rem;color:var(--sub);margin-top:10px}
 'use strict';
 const STATUS = {want:'読みたい', stacked:'積読中', reading:'読書中', done:'読んだ'};
 const FORMATS = ['文庫','単行本','新書','電子'];
-const KEY = 'bookNote.books';
+const KEY = 'bookNote.books', TAGKEY = 'bookNote.tags';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad = n => String(n).padStart(2,'0');
@@ -149,7 +152,13 @@ function clean(b){
 let books = load(KEY, []).map(clean).filter(Boolean);
 let tab = 'want', year = today().slice(0,4), query = '', editing = null;
 
-function commit(next){ if (!store(KEY, next)) return false; books = next; render(); return true; }
+// タグの一覧は本とは別にも保存し、使っている本がなくても残す
+const cleanTags = a => Array.isArray(a) ? a.filter(t => typeof t === 'string' && t.trim()).map(t => t.trim()) : [];
+let tagList = [...new Set([...cleanTags(load(TAGKEY, [])), ...books.flatMap(b => b.tags)])];
+function commit(next){
+  if (!store(KEY, next)) return false;
+  books = next; tagList = allTags(); store(TAGKEY, tagList); render(); return true;
+}
 
 const coverHtml = b => b.cover
   ? `<img class="cover" src="${esc(b.cover)}" alt="${esc(b.title)}" loading="lazy">`
@@ -274,7 +283,7 @@ function openEditor(book, newStatus){
 
 // タグの色は、タグが初めて現れた順に割り当てる
 const TAG_COLORS = ['#2f7d68','#b5533f','#3f6fb5','#94691a','#7b57a8','#a8456f','#4d7c2a','#2a7b8c'];
-const allTags = () => [...new Set(books.flatMap(b => b.tags))];
+const allTags = () => [...new Set([...tagList, ...books.flatMap(b => b.tags)])];
 function tagColor(t){
   const list = [...new Set([...allTags(), ...choices])];
   return TAG_COLORS[Math.max(0, list.indexOf(t)) % TAG_COLORS.length];
@@ -299,6 +308,28 @@ $('tagChoices').onclick = e => {
   if (t === undefined) return;
   picked.has(t) ? picked.delete(t) : picked.add(t);
   renderTags();
+};
+
+// タグの名前変更と削除
+function renderTagAdmin(){
+  $('tagAdmin').innerHTML = allTags().map(t => `<div class="tagrow" data-tag="${esc(t)}"><span class="tag" style="--c:${tagColor(t)}">${esc(t)}</span><span class="sub">${books.filter(b => b.tags.includes(t)).length}冊</span><button type="button" data-tagact="rename">名前を変更</button><button type="button" data-tagact="delete">削除</button></div>`).join('') || '<div class="sub">タグはまだありません。</div>';
+}
+function changeTag(from, to){ // to が空なら削除
+  const before = tagList;
+  tagList = [...new Set(allTags().map(t => t === from ? to : t).filter(Boolean))];
+  const next = books.map(b => b.tags.includes(from) ? {...b, tags: [...new Set(b.tags.map(t => t === from ? to : t).filter(Boolean))]} : b);
+  if (!commit(next)) tagList = before;
+  renderTagAdmin();
+}
+$('tagAdmin').onclick = e => {
+  const act = e.target.dataset.tagact; if (!act) return;
+  const from = e.target.closest('[data-tag]').dataset.tag;
+  if (act === 'delete') { if (confirm(`タグ「${from}」を削除しますか？本は削除されません。`)) changeTag(from, ''); return; }
+  const to = (prompt('新しいタグ名', from) || '').trim();
+  if (!to || to === from) return;
+  if (/[,、，]/.test(to)) return alert('タグ名に「,」「、」は使えません。');
+  if (allTags().includes(to) && !confirm(`「${to}」はすでにあります。1つにまとめますか？`)) return;
+  changeTag(from, to);
 };
 
 $('f-format').innerHTML = FORMATS.map(f => `<option>${f}</option>`).join('');
@@ -395,10 +426,10 @@ $('main').onclick = e => {
 };
 $('add').onclick = () => openEditor(null);
 document.querySelectorAll('[data-close]').forEach(x => x.onclick = () => x.closest('dialog').close());
-$('openSettings').onclick = () => $('settings').showModal();
+$('openSettings').onclick = () => { renderTagAdmin(); $('settings').showModal(); };
 $('export').onclick = () => {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify({books}, null, 2)], {type:'application/json'}));
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({books, tags: allTags()}, null, 2)], {type:'application/json'}));
   a.download = `books-backup-${today()}.json`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -407,11 +438,15 @@ $('import').onclick = () => $('file').click();
 $('file').onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   try {
-    const list = JSON.parse(await f.text()).books.map(clean).filter(Boolean);
+    const data = JSON.parse(await f.text());
+    const list = data.books.map(clean).filter(Boolean);
     if (confirm(`${list.length}冊を読み込みます。同じ本はファイルの内容で上書きします。`)) {
       const map = new Map(books.map(b => [b.id, b]));
       list.forEach(b => map.set(b.id, b));
+      const before = tagList;
+      tagList = [...new Set([...allTags(), ...cleanTags(data.tags)])];
       if (commit([...map.values()])) alert('読み込みました。');
+      else tagList = before;
     }
   } catch { alert('このファイルは読み込めませんでした。'); }
   e.target.value = '';
