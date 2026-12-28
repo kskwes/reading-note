@@ -55,7 +55,13 @@ label{display:block;font-size:.82rem;color:var(--sub);margin-top:10px}
 .track{height:8px;background:var(--line);border-radius:99px;overflow:hidden}
 .track i{display:block;height:100%;background:var(--accent)}
 .shelf{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px}
-.shelf button{padding:0;border:0;background:none}
+.shelf button{padding:0;border:0;background:none;min-width:0}
+.shelf.grid3{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.grid3 .cover{font-size:.8rem;padding:0;color:var(--ink);border-radius:6px}
+.grid3 div.cover{padding:6px;overflow-wrap:anywhere}
+.viewswitch{display:flex;justify-content:flex-end;gap:4px;margin-bottom:8px}
+.viewswitch button{font-size:.8rem;padding:4px 10px}
+.viewswitch button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on)}
 .shelf .cover{width:100%;height:auto;aspect-ratio:64/92}
 [hidden]{display:none!important}
 </style>
@@ -100,7 +106,7 @@ label{display:block;font-size:.82rem;color:var(--sub);margin-top:10px}
       <label><input type="checkbox" id="f-best" style="width:auto"> この年のベスト3に選ぶ</label>
     </div>
     <div class="actions" style="justify-content:flex-end">
-      <button type="button" data-close>キャンセル</button><button class="primary">保存</button>
+      <button type="button" id="removeBook" style="margin-right:auto">削除</button><button type="button" data-close>キャンセル</button><button class="primary">保存</button>
     </div>
   </form>
 </dialog>
@@ -119,7 +125,7 @@ label{display:block;font-size:.82rem;color:var(--sub);margin-top:10px}
 'use strict';
 const STATUS = {want:'読みたい', stacked:'積読中', reading:'読書中', done:'読んだ'};
 const FORMATS = ['文庫','単行本','新書','電子'];
-const KEY = 'bookNote.books', TAGKEY = 'bookNote.tags';
+const KEY = 'bookNote.books', TAGKEY = 'bookNote.tags', VIEWKEY = 'bookNote.view';
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pad = n => String(n).padStart(2,'0');
@@ -149,6 +155,7 @@ function clean(b){
   };
 }
 
+let view = load(VIEWKEY, 'detail') === 'cover' ? 'cover' : 'detail';
 let books = load(KEY, []).map(clean).filter(Boolean);
 let tab = 'want', year = today().slice(0,4), query = '', editing = null;
 
@@ -192,7 +199,10 @@ function renderList(){
   const list = books.filter(b => b.status === tab)
     .filter(b => [b.title,b.author,b.memo,...b.tags].join(' ').toLowerCase().includes(q))
     .sort((a,b) => b[order].localeCompare(a[order]));
-  $('list').innerHTML = list.map(cardHtml).join('') ||
+  const html = view === 'cover' && list.length
+    ? `<div class="shelf grid3">${list.map(shelfItem).join('')}</div>`
+    : list.map(cardHtml).join('');
+  $('list').innerHTML = html ||
     `<div class="card sub">${q ? '該当する本がありません。' : 'まだ本がありません。「＋ 本を登録」から追加できます。'}</div>`;
 }
 
@@ -250,7 +260,8 @@ function render(){
   $('tabs').innerHTML = [...Object.entries(STATUS), ['stats','記録']].map(([k,v]) =>
     `<button data-tab="${k}" aria-selected="${k===tab}">${v}<small>${k==='stats'?'':books.filter(b=>b.status===k).length+'冊'}</small></button>`).join('');
   if (tab === 'stats') return renderStats();
-  $('main').innerHTML = `<input id="filter" type="search" placeholder="登録した本を絞り込む" aria-label="登録した本を絞り込む" value="${esc(query)}" style="margin-bottom:10px"><div id="list"></div>`;
+  $('main').innerHTML = `<input id="filter" type="search" placeholder="登録した本を絞り込む" aria-label="登録した本を絞り込む" value="${esc(query)}" style="margin-bottom:8px">
+  <div class="viewswitch">${[['detail','☰ 詳細'],['cover','▦ 表紙']].map(([k,v]) => `<button type="button" data-view="${k}" aria-pressed="${k===view}">${v}</button>`).join('')}</div><div id="list"></div>`;
   $('filter').oninput = e => { query = e.target.value; renderList(); };
   renderList();
 }
@@ -270,6 +281,7 @@ function openEditor(book, newStatus){
   editing = book;
   const b = book || {status: tab === 'stats' ? 'want' : tab, format:'文庫', tags:[], rating:0};
   $('form').reset();
+  $('removeBook').hidden = !book;
   $('editorTitle').textContent = book ? '本を編集' : '本を登録';
   for (const [id, key] of [['title','title'],['author','author'],['cover','cover'],['format','format'],['status','status'],['started','startedAt'],['finished','finishedAt'],['memo','memo'],['rating','rating']])
     $('f-'+id).value = b[key] ?? '';
@@ -415,6 +427,8 @@ $('removeCover').onclick = () => setCover('');
 
 $('tabs').onclick = e => { const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; query = ''; render(); } };
 $('main').onclick = e => {
+  const v = e.target.closest('[data-view]');
+  if (v) { view = v.dataset.view; store(VIEWKEY, view); render(); return; }
   const el = e.target.closest('[data-act]'); if (!el) return;
   const b = books.find(x => x.id === el.closest('[data-id]').dataset.id);
   const act = el.dataset.act;
@@ -423,6 +437,9 @@ $('main').onclick = e => {
   if (act === 'stack') commit(books.map(x => x.id === b.id ? {...x, status:'stacked'} : x));
   if (act === 'start') commit(books.map(x => x.id === b.id ? {...x, status:'reading', startedAt: today()} : x));
   if (act === 'finish') openEditor(b, 'done'); // 日付を確認しつつ評価とメモを入力
+};
+$('removeBook').onclick = () => {
+  if (confirm(`「${editing.title}」を削除しますか？`) && commit(books.filter(x => x.id !== editing.id))) $('editor').close();
 };
 $('add').onclick = () => openEditor(null);
 document.querySelectorAll('[data-close]').forEach(x => x.onclick = () => x.closest('dialog').close());
