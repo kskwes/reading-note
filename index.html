@@ -114,6 +114,9 @@ label{display:block;font-size:.82rem;color:var(--sub);margin-top:10px}
 <dialog id="settings">
   <h2>タグの管理</h2>
   <div id="tagAdmin"></div>
+  <h2 style="margin-top:20px">アプリの更新</h2>
+  <div class="sub">ファイルを差し替えたあとに押すと、最新版を読み込みます。</div>
+  <div class="actions"><button type="button" id="reload">最新版を読み込む</button></div>
   <h2 style="margin-top:20px">バックアップ</h2>
   <div class="sub">ブラウザのデータを消すと記録も消えます。定期的に書き出してください。</div>
   <div class="actions"><button id="export">書き出し</button><button id="import">読み込み</button></div>
@@ -441,6 +444,8 @@ $('main').onclick = e => {
 $('removeBook').onclick = () => {
   if (confirm(`「${editing.title}」を削除しますか？`) && commit(books.filter(x => x.id !== editing.id))) $('editor').close();
 };
+// URLに時刻を付けて、保存済みの古いページを使わないようにする（登録データは変わらない）
+$('reload').onclick = () => location.replace(location.pathname + '?v=' + Date.now());
 $('add').onclick = () => openEditor(null);
 document.querySelectorAll('[data-close]').forEach(x => x.onclick = () => x.closest('dialog').close());
 $('openSettings').onclick = () => { renderTagAdmin(); $('settings').showModal(); };
