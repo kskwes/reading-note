@@ -62,7 +62,10 @@ label{display:block;font-size:.82rem;color:var(--sub);margin-top:10px}
 .shelf.grid3{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
 .grid3 .cover{font-size:.8rem;padding:0;color:var(--ink);border-radius:6px}
 .grid3 div.cover{padding:6px;overflow-wrap:anywhere}
-#hits{margin-right:auto;align-self:center}
+#hits{margin-right:auto;align-self:center;margin-left:4px}
+#filterToggle.active{border-color:var(--accent);color:var(--accent);font-weight:600}
+#filterPanel .chips{margin-bottom:8px}
+#clearFilter{font-size:.8rem;padding:4px 10px}
 .viewswitch{display:flex;justify-content:flex-end;gap:4px;margin-bottom:8px}
 .viewswitch button{font-size:.8rem;padding:4px 10px}
 .viewswitch button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on)}
@@ -166,6 +169,7 @@ let view = load(VIEWKEY, 'detail') === 'cover' ? 'cover' : 'detail';
 let books = load(KEY, []).map(clean).filter(Boolean);
 let tab = 'want', year = today().slice(0,4), query = '', editing = null;
 const tagFilter = new Set(), formatFilter = new Set();
+let filterOpen = false;
 let untagged = false; // 「タグなし」の絞り込み（タグの選択とは同時に使わない）
 
 // タグの一覧は本とは別にも保存し、使っている本がなくても残す
@@ -225,6 +229,12 @@ function renderList(){
   const html = view === 'cover' && list.length
     ? `<div class="shelf grid3">${list.map(shelfItem).join('')}</div>`
     : list.map(cardHtml).join('');
+  const selected = formatFilter.size + tagFilter.size + (untagged ? 1 : 0);
+  $('filterToggle').textContent = `絞り込み${selected ? ` (${selected})` : ''} ${filterOpen ? '▲' : '▼'}`;
+  $('filterToggle').setAttribute('aria-expanded', filterOpen);
+  $('filterToggle').classList.toggle('active', selected > 0);
+  $('filterPanel').hidden = !filterOpen;
+  $('clearFilter').hidden = !selected;
   const filtering = q || untagged || tagFilter.size || formatFilter.size;
   $('hits').textContent = filtering ? `${list.length}冊` : '';
   $('list').innerHTML = html ||
@@ -286,9 +296,15 @@ function render(){
     `<button data-tab="${k}" aria-selected="${k===tab}">${v}<small>${k==='stats'?'':books.filter(b=>b.status===k).length+'冊'}</small></button>`).join('');
   if (tab === 'stats') return renderStats();
   $('main').innerHTML = `<input id="filter" type="search" placeholder="登録した本を絞り込む" aria-label="登録した本を絞り込む" value="${esc(query)}" style="margin-bottom:8px">
-  <div id="formatFilter" class="chips" aria-label="形式で絞り込む"></div>
-  <div id="tagFilter" class="chips" aria-label="タグで絞り込む"></div>
-  <div class="viewswitch"><span id="hits" class="sub"></span>${[['detail','☰ 詳細'],['cover','▦ 表紙']].map(([k,v]) => `<button type="button" data-view="${k}" aria-pressed="${k===view}">${v}</button>`).join('')}</div><div id="list"></div>`;
+  <div class="viewswitch">
+    <button type="button" id="filterToggle" aria-controls="filterPanel"></button><span id="hits" class="sub"></span>
+    ${[['detail','☰','詳細表示'],['cover','▦','表紙表示']].map(([k,icon,label]) => `<button type="button" data-view="${k}" aria-label="${label}" title="${label}" aria-pressed="${k===view}">${icon}</button>`).join('')}
+  </div>
+  <div id="filterPanel" class="card">
+    <div id="formatFilter" class="chips" aria-label="形式で絞り込む"></div>
+    <div id="tagFilter" class="chips" aria-label="タグで絞り込む"></div>
+    <button type="button" id="clearFilter">すべて解除</button>
+  </div><div id="list"></div>`;
   $('filter').oninput = e => { query = e.target.value; renderList(); };
   renderList();
 }
@@ -454,8 +470,10 @@ $('coverFile').onchange = e => { const f = e.target.files[0]; if (f) useImage(f)
 $('f-cover').oninput = syncCover;
 $('removeCover').onclick = () => setCover('');
 
-$('tabs').onclick = e => { const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; query = ''; tagFilter.clear(); formatFilter.clear(); untagged = false; render(); } };
+$('tabs').onclick = e => { const t = e.target.closest('[data-tab]'); if (t) { tab = t.dataset.tab; query = ''; tagFilter.clear(); formatFilter.clear(); untagged = false; filterOpen = false; render(); } };
 $('main').onclick = e => {
+  if (e.target.closest('#filterToggle')) { filterOpen = !filterOpen; renderList(); return; }
+  if (e.target.closest('#clearFilter')) { formatFilter.clear(); tagFilter.clear(); untagged = false; renderList(); return; }
   const m = e.target.closest('[data-format]');
   if (m) { const f = m.dataset.format; formatFilter.has(f) ? formatFilter.delete(f) : formatFilter.add(f); renderList(); return; }
   const f = e.target.closest('[data-filter]');
