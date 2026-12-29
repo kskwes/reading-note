@@ -86,6 +86,7 @@ label{display:block;font-size:.82rem;color:var(--sub);margin-top:10px}
   <form id="form">
     <label for="f-title">タイトル（必須）</label>
     <input id="f-title" required>
+    <div class="actions"><button type="button" id="findLibrary">🏛 図書館で探す</button></div>
     <label for="f-author">著者（複数は / で区切る）</label><input id="f-author">
     <div class="row">
       <div><label for="f-format">形式</label><select id="f-format"></select></div>
@@ -202,7 +203,7 @@ function cardHtml(b){
       ${b.status === 'want' ? '<button data-act="start">読み始める</button>' : ''}
       ${b.status === 'stacked' ? '<button class="primary" data-act="start">読み始める</button>' : ''}
       ${b.status === 'reading' ? '<button class="primary" data-act="finish">読み終わった</button>' : ''}
-      <button data-act="edit">編集</button><button data-act="delete">削除</button>
+      <button data-act="library">図書館で探す</button><button data-act="edit">編集</button><button data-act="delete">削除</button>
     </div></div></article>`;
 }
 
@@ -437,16 +438,29 @@ async function useImage(blob){
   } catch { alert('この画像は読み込めませんでした。'); }
   finally { URL.revokeObjectURL(src); }
 }
-$('findCover').onclick = () => {
-  const title = $('f-title').value.trim();
-  if (!title) return alert('先にタイトルを入力してください。');
-  const q = [title, $('f-author').value.trim(), '表紙'].filter(Boolean).join(' ');
-  const url = 'https://www.google.com/search?udm=2&q=' + encodeURIComponent(q);
+function openInBrowser(url){
   // iPhoneのホーム画面アプリや他のブラウザからは、Safariを指定して開く（Appleの公式な仕組みではない）
   const ua = navigator.userAgent;
   if (/iPhone|iPad|iPod/.test(ua) && (navigator.standalone || /CriOS|FxiOS|EdgiOS|GSA\/|Line\//.test(ua)))
     location.href = 'x-safari-' + url;
   else window.open(url, '_blank', 'noopener');
+}
+// 図書館の蔵書はカーリルの検索ページで調べる。【新装版】や（上巻）などは外して検索する
+function findInLibrary(title){
+  const q = title.replace(/【[^】]*】|[（(〔\[][上中下0-9０-９]+巻?[）)〕\]]/g, ' ').replace(/\s+/g, ' ').trim() || title;
+  openInBrowser('https://calil.jp/search?q=' + encodeURIComponent(q));
+}
+$('findLibrary').onclick = () => {
+  const title = $('f-title').value.trim();
+  if (!title) return alert('先にタイトルを入力してください。');
+  findInLibrary(title);
+};
+$('findCover').onclick = () => {
+  const title = $('f-title').value.trim();
+  if (!title) return alert('先にタイトルを入力してください。');
+  const q = [title, $('f-author').value.trim(), '表紙'].filter(Boolean).join(' ');
+  const url = 'https://www.google.com/search?udm=2&q=' + encodeURIComponent(q);
+  openInBrowser(url);
 };
 $('pasteCover').onclick = async () => {
   try {
@@ -484,6 +498,7 @@ $('main').onclick = e => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   const b = books.find(x => x.id === el.closest('[data-id]').dataset.id);
   const act = el.dataset.act;
+  if (act === 'library') findInLibrary(b.title);
   if (act === 'edit') openEditor(b);
   if (act === 'delete' && confirm(`「${b.title}」を削除しますか？`)) commit(books.filter(x => x.id !== b.id));
   if (act === 'stack') commit(books.map(x => x.id === b.id ? {...x, status:'stacked'} : x));
