@@ -167,7 +167,23 @@ function clean(b){
 }
 
 let view = load(VIEWKEY, 'detail') === 'cover' ? 'cover' : 'detail';
-let books = load(KEY, []).map(clean).filter(Boolean);
+// 本のデータは、容量の大きい IndexedDB に保存する（表紙画像で localStorage が満杯になるため）
+let db = null;
+const done = req => new Promise((ok, ng) => { req.onsuccess = () => ok(req.result); req.onerror = () => ng(req.error); });
+function openDb(){
+  const req = indexedDB.open('bookNote', 1);
+  req.onupgradeneeded = () => req.result.createObjectStore('data');
+  return done(req);
+}
+const readBooks = () => done(db.transaction('data').objectStore('data').get('books'));
+function writeBooks(list){
+  return new Promise((ok, ng) => {
+    const tx = db.transaction('data', 'readwrite');
+    tx.objectStore('data').put(list, 'books');
+    tx.oncomplete = () => ok(); tx.onabort = tx.onerror = () => ng(tx.error);
+  });
+}
+let books = [];
 let tab = 'want', year = today().slice(0,4), query = '', editing = null;
 const tagFilter = new Set(), formatFilter = new Set();
 let filterOpen = false;
@@ -175,10 +191,20 @@ let untagged = false; // 「タグなし」の絞り込み（タグの選択と�
 
 // タグの一覧は本とは別にも保存し、使っている本がなくても残す
 const cleanTags = a => Array.isArray(a) ? a.filter(t => typeof t === 'string' && t.trim()).map(t => t.trim()) : [];
-let tagList = [...new Set([...cleanTags(load(TAGKEY, [])), ...books.flatMap(b => b.tags)])];
-function commit(next){
-  if (!store(KEY, next)) return false;
-  books = next; tagList = allTags(); store(TAGKEY, tagList); render(); return true;
+let tagList = cleanTags(load(TAGKEY, []));
+async function commit(next){
+  const before = books;
+  books = next; render(); // 続けて操作しても内容が失われないよう、先に画面へ反映する
+  try {
+    if (!db) throw new Error('no database');
+    // iPhoneはしばらく裏に回すと接続が切れることがあるので、失敗したらつなぎ直してもう一度書く
+    await writeBooks(next).catch(async () => { db = await openDb(); await writeBooks(next); });
+  } catch {
+    books = before; render();
+    alert('保存できませんでした。アプリを開き直して、空き容量を確認してください。');
+    return false;
+  }
+  tagList = allTags(); store(TAGKEY, tagList); render(); return true;
 }
 
 const coverHtml = b => b.cover
@@ -372,11 +398,11 @@ $('tagChoices').onclick = e => {
 function renderTagAdmin(){
   $('tagAdmin').innerHTML = allTags().map(t => `<div class="tagrow" data-tag="${esc(t)}"><span class="tag" style="--c:${tagColor(t)}">${esc(t)}</span><span class="sub">${books.filter(b => b.tags.includes(t)).length}冊</span><button type="button" data-tagact="rename">名前を変更</button><button type="button" data-tagact="delete">削除</button></div>`).join('') || '<div class="sub">タグはまだありません。</div>';
 }
-function changeTag(from, to){ // to が空なら削除
+async function changeTag(from, to){ // to が空なら削除
   const before = tagList;
   tagList = [...new Set(allTags().map(t => t === from ? to : t).filter(Boolean))];
   const next = books.map(b => b.tags.includes(from) ? {...b, tags: [...new Set(b.tags.map(t => t === from ? to : t).filter(Boolean))]} : b);
-  if (!commit(next)) tagList = before;
+  if (!await commit(next)) tagList = before;
   renderTagAdmin();
 }
 $('tagAdmin').onclick = e => {
@@ -395,7 +421,7 @@ $('f-status').innerHTML = Object.entries(STATUS).map(([k,v]) => `<option value="
 $('f-rating').innerHTML = '<option value="0">未評価</option>' + [5,4,3,2,1].map(n => `<option value="${n}">${'★'.repeat(n)}</option>`).join('');
 $('f-status').onchange = () => syncStatus(true);
 
-$('form').onsubmit = e => {
+$('form').onsubmit = async e => {
   e.preventDefault();
   addTag(); // 入力したまま「追加」を押していないタグも登録する
   const v = id => $('f-'+id).value.trim();
@@ -414,7 +440,7 @@ $('form').onsubmit = e => {
   if (!editing && books.some(x => x.title === b.title && x.author === b.author) && !confirm('同じ本が登録されています。追加しますか？')) return;
   const next = editing ? books.map(x => x.id === b.id ? b : x) : [...books, b];
   if (!editing && tab !== 'stats') tab = b.status;
-  if (commit(next)) $('editor').close();
+  if (await commit(next)) $('editor').close();
 };
 
 // 表紙：画像検索、貼り付け、写真の取り込み
@@ -505,8 +531,8 @@ $('main').onclick = e => {
   if (act === 'start') commit(books.map(x => x.id === b.id ? {...x, status:'reading', startedAt: today()} : x));
   if (act === 'finish') openEditor(b, 'done'); // 日付を確認しつつ評価とメモを入力
 };
-$('removeBook').onclick = () => {
-  if (confirm(`「${editing.title}」を削除しますか？`) && commit(books.filter(x => x.id !== editing.id))) $('editor').close();
+$('removeBook').onclick = async () => {
+  if (confirm(`「${editing.title}」を削除しますか？`) && await commit(books.filter(x => x.id !== editing.id))) $('editor').close();
 };
 // URLに時刻を付けて、保存済みの古いページを使わないようにする（登録データは変わらない）
 $('reload').onclick = () => location.replace(location.pathname + '?v=' + Date.now());
@@ -531,14 +557,35 @@ $('file').onchange = async e => {
       list.forEach(b => map.set(b.id, b));
       const before = tagList;
       tagList = [...new Set([...allTags(), ...cleanTags(data.tags)])];
-      if (commit([...map.values()])) alert('読み込みました。');
+      if (await commit([...map.values()])) alert('読み込みました。');
       else tagList = before;
     }
   } catch { alert('このファイルは読み込めませんでした。'); }
   e.target.value = '';
 };
 
-render();
+// 起動：以前の保存先（localStorage）にある本は、最初の1回だけ移し替える
+async function start(){
+  try {
+    db = await openDb();
+    let saved = await readBooks();
+    if (saved === undefined) {
+      const raw = localStorage.getItem(KEY);
+      saved = raw ? JSON.parse(raw) : [];
+      await writeBooks(saved);
+      if ((await readBooks())?.length !== saved.length) throw new Error('copy failed');
+    }
+    books = saved.map(clean).filter(Boolean);
+    try { localStorage.removeItem(KEY); } catch {}
+    tagList = allTags(); render();
+    navigator.storage?.persist?.().catch(() => {});
+  } catch {
+    db = null;
+    $('add').hidden = true; $('openSettings').hidden = true;
+    $('main').innerHTML = '<div class="card">データを読み込めませんでした。アプリを閉じて開き直してください。保存済みのデータは消していません。</div>';
+  }
+}
+start();
 </script>
 </body>
 </html>
